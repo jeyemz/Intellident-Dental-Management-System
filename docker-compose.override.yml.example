@@ -1,0 +1,30 @@
+# Example override file for custom configurations
+# Copy this to docker-compose.override.yml and customize as needed
+# docker-compose.override.yml is automatically loaded by docker-compose
+
+version: '3.8'
+
+services:
+  db:
+    # Override database credentials
+    environment:
+      MYSQL_ROOT_PASSWORD: your_custom_root_password
+      MYSQL_DATABASE: intellident_db
+      MYSQL_USER: intellident_user
+      MYSQL_PASSWORD: your_custom_password
+    # Change port mapping if 3306 is in use
+    # ports:
+    #   - "3307:3306"
+
+  backend:
+    # Override backend environment variables
+    environment:
+      DB_HOST: db
+      DB_NAME: intellident_db
+      DB_USER: intellident_user
+      DB_PASSWORD: your_custom_password
+      DB_PORT: 3306
+      SECRET_KEY: your-production-secret-key-here
+    # Uncomment to enable hot-reload during development
+    # volumes:
+    #   - ./backend:/app
