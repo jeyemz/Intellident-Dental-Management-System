@@ -93,9 +93,10 @@ The Docker Compose file sets these environment variables automatically:
 - `DB_PORT=3306`
 
 **Backend:**
-- `SECRET_KEY=intellident-secret-key-change-in-production`
+- `SECRET_KEY` (override with `SECRET_KEY` in a root `.env` file)
+- `SMTP_*` and `FRONTEND_URL` — set in a **`.env` file in the project root** (copy from `.env.example`). Docker Compose reads this file for variable substitution. Use a Gmail **app password** (not your normal login) for `SMTP_PASSWORD`.
 
-To customize, edit the `docker-compose.yml` file.
+To customize database container passwords or other defaults, edit `docker-compose.yml`.
 
 ## Development Workflow
 
@@ -203,6 +204,6 @@ npm install
 npm run dev
 ```
 
-The frontend will connect to the backend at `http://localhost:5000`.
+The frontend calls the API at `http://localhost:5001` (host port mapped from the backend container).
 
 For production, you can also containerize the frontend - let me know if you need that setup!

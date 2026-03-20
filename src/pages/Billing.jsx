@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
-  DollarSign,
   Search,
   Plus,
   Edit,
@@ -18,6 +17,11 @@ import {
   AlertCircle,
   Filter
 } from 'lucide-react';
+
+// Peso icon component
+const PesoIcon = ({ className }) => (
+  <span className={className} style={{ fontFamily: 'Arial, sans-serif', fontWeight: 'bold' }}>₱</span>
+);
 
 const Billing = () => {
   const { token, logout } = useAuth();
@@ -38,15 +42,12 @@ const Billing = () => {
     due_date: '',
     status: 'pending',
     subtotal: 0,
-    tax_rate: 0,
-    tax_amount: 0,
-    discount: 0,
     total_amount: 0,
     amount_paid: 0,
+    payment_status: '',
     payment_method: '',
-    payment_date: '',
-    payment_notes: '',
-    description: '',
+    invoice_number: '',
+    receipt_number: '',
     items: []
   });
   const [currentItem, setCurrentItem] = useState({
@@ -188,16 +189,17 @@ const Billing = () => {
     setInvoiceFormData(prev => {
       const updated = { ...prev, [name]: value };
       
-      // Recalculate totals when relevant fields change
-      if (name === 'subtotal' || name === 'tax_rate' || name === 'discount') {
-        const subtotal = parseFloat(updated.subtotal) || 0;
-        const taxRate = parseFloat(updated.tax_rate) || 0;
-        const discount = parseFloat(updated.discount) || 0;
-        const taxAmount = (subtotal - discount) * (taxRate / 100);
-        const totalAmount = subtotal - discount + taxAmount;
-        
-        updated.tax_amount = taxAmount.toFixed(2);
-        updated.total_amount = totalAmount.toFixed(2);
+      // Auto-update payment status based on amount paid vs total amount
+      if (name === 'total_amount' || name === 'amount_paid') {
+        const totalAmount = parseFloat(updated.total_amount) || 0;
+        const amountPaid = parseFloat(updated.amount_paid) || 0;
+        if (amountPaid === 0 || totalAmount === 0) {
+          updated.payment_status = 'Unpaid';
+        } else if (amountPaid >= totalAmount) {
+          updated.payment_status = 'Paid';
+        } else if (amountPaid > 0) {
+          updated.payment_status = 'Partial Payment';
+        }
       }
       
       return updated;
@@ -233,18 +235,26 @@ const Billing = () => {
     setInvoiceFormData(prev => {
       const newItems = [...prev.items, newItem];
       const newSubtotal = newItems.reduce((sum, item) => sum + parseFloat(item.amount), 0);
-      const taxRate = parseFloat(prev.tax_rate) || 0;
-      const discount = parseFloat(prev.discount) || 0;
-      const taxAmount = (newSubtotal - discount) * (taxRate / 100);
-      const totalAmount = newSubtotal - discount + taxAmount;
+      const totalAmount = newSubtotal; // Simple: subtotal = total amount (no tax/discount)
 
-      return {
+      const updated = {
         ...prev,
         items: newItems,
         subtotal: newSubtotal.toFixed(2),
-        tax_amount: taxAmount.toFixed(2),
-        total_amount: totalAmount.toFixed(2)
+        total_amount: totalAmount.toFixed(2) // Auto-update total amount from items
       };
+      
+      // Auto-update payment status based on amount paid vs new total
+      const amountPaid = parseFloat(updated.amount_paid) || 0;
+      if (amountPaid === 0 || totalAmount === 0) {
+        updated.payment_status = 'Unpaid';
+      } else if (amountPaid >= totalAmount) {
+        updated.payment_status = 'Paid';
+      } else if (amountPaid > 0) {
+        updated.payment_status = 'Partial Payment';
+      }
+      
+      return updated;
     });
 
     setCurrentItem({
@@ -259,18 +269,26 @@ const Billing = () => {
     setInvoiceFormData(prev => {
       const newItems = prev.items.filter((_, i) => i !== index);
       const newSubtotal = newItems.reduce((sum, item) => sum + parseFloat(item.amount), 0);
-      const taxRate = parseFloat(prev.tax_rate) || 0;
-      const discount = parseFloat(prev.discount) || 0;
-      const taxAmount = (newSubtotal - discount) * (taxRate / 100);
-      const totalAmount = newSubtotal - discount + taxAmount;
+      const totalAmount = newSubtotal; // Simple: subtotal = total amount (no tax/discount)
 
-      return {
+      const updated = {
         ...prev,
         items: newItems,
         subtotal: newSubtotal.toFixed(2),
-        tax_amount: taxAmount.toFixed(2),
-        total_amount: totalAmount.toFixed(2)
+        total_amount: totalAmount.toFixed(2) // Auto-update total amount from items
       };
+      
+      // Auto-update payment status based on amount paid vs new total
+      const amountPaid = parseFloat(updated.amount_paid) || 0;
+      if (amountPaid === 0 || totalAmount === 0) {
+        updated.payment_status = 'Unpaid';
+      } else if (amountPaid >= totalAmount) {
+        updated.payment_status = 'Paid';
+      } else if (amountPaid > 0) {
+        updated.payment_status = 'Partial Payment';
+      }
+      
+      return updated;
     });
   };
 
@@ -299,15 +317,30 @@ const Billing = () => {
       
       const method = editingInvoice ? 'PUT' : 'POST';
 
+      // Calculate totals from items or use manual total amount
+      let totalAmount = parseFloat(invoiceFormData.total_amount) || 0;
+      if (invoiceFormData.items && invoiceFormData.items.length > 0) {
+        // Calculate from items if items exist
+        const calculatedTotal = invoiceFormData.items.reduce((sum, item) => sum + parseFloat(item.amount || 0), 0);
+        totalAmount = calculatedTotal;
+      }
+      
+      const amountPaid = parseFloat(invoiceFormData.amount_paid) || 0;
+      const balanceDue = totalAmount - amountPaid;
+
       const payload = {
         ...invoiceFormData,
-        subtotal: parseFloat(invoiceFormData.subtotal),
-        tax_rate: parseFloat(invoiceFormData.tax_rate),
-        tax_amount: parseFloat(invoiceFormData.tax_amount),
-        discount: parseFloat(invoiceFormData.discount),
-        total_amount: parseFloat(invoiceFormData.total_amount),
-        amount_paid: parseFloat(invoiceFormData.amount_paid),
-        appointment_id: invoiceFormData.appointment_id || null
+        subtotal: totalAmount, // Subtotal equals total (no tax/discount)
+        tax_rate: 0,
+        tax_amount: 0,
+        discount: 0,
+        total_amount: totalAmount,
+        amount_paid: amountPaid,
+        balance_due: balanceDue,
+        appointment_id: invoiceFormData.appointment_id || null,
+        description: invoiceFormData.items.length > 0 
+          ? invoiceFormData.items.map(item => `${item.description} (${item.quantity}x)`).join(', ')
+          : ''
       };
 
       const response = await fetch(url, {
@@ -348,16 +381,13 @@ const Billing = () => {
       invoice_date: invoice.invoice_date,
       due_date: invoice.due_date,
       status: invoice.status,
-      subtotal: invoice.subtotal.toString(),
-      tax_rate: invoice.tax_rate.toString(),
-      tax_amount: invoice.tax_amount.toString(),
-      discount: invoice.discount.toString(),
-      total_amount: invoice.total_amount.toString(),
-      amount_paid: invoice.amount_paid.toString(),
+      subtotal: invoice.subtotal ? invoice.subtotal.toString() : '0',
+      total_amount: invoice.total_amount ? invoice.total_amount.toString() : '0',
+      amount_paid: invoice.amount_paid ? invoice.amount_paid.toString() : '0',
+      payment_status: invoice.status === 'paid' ? 'Paid' : invoice.status === 'partial' ? 'Partial Payment' : 'Unpaid',
       payment_method: invoice.payment_method || '',
-      payment_date: invoice.payment_date || '',
-      payment_notes: invoice.payment_notes || '',
-      description: invoice.description || '',
+      invoice_number: invoice.invoice_number || '',
+      receipt_number: invoice.receipt_number || '',
       items: invoice.items || []
     });
     setShowInvoiceForm(true);
@@ -404,12 +434,30 @@ const Billing = () => {
   const handleRecordPayment = (invoice) => {
     setSelectedInvoiceForPayment(invoice);
     setPaymentFormData({
-      amount_paid: invoice.balance_due,
+      amount_paid: '',
       payment_method: '',
       payment_date: new Date().toISOString().split('T')[0],
       payment_notes: ''
     });
     setShowPaymentForm(true);
+  };
+
+  const handlePayFullAmount = () => {
+    if (selectedInvoiceForPayment) {
+      setPaymentFormData(prev => ({
+        ...prev,
+        amount_paid: selectedInvoiceForPayment.balance_due
+      }));
+    }
+  };
+
+  const handlePayPartialAmount = () => {
+    if (selectedInvoiceForPayment) {
+      setPaymentFormData(prev => ({
+        ...prev,
+        amount_paid: ''
+      }));
+    }
   };
 
   const handlePaymentSubmit = async (e) => {
@@ -420,13 +468,21 @@ const Billing = () => {
     }
 
     try {
+      // Prepare payment data
+      const paymentPayload = {
+        amount_paid: paymentFormData.amount_paid,
+        payment_method: paymentFormData.payment_method,
+        payment_date: paymentFormData.payment_date,
+        payment_notes: paymentFormData.payment_notes
+      };
+
       const response = await fetch(`http://localhost:5001/api/invoices/${selectedInvoiceForPayment.id}/payment`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify(paymentFormData),
+        body: JSON.stringify(paymentPayload),
       });
 
       const data = await response.json();
@@ -434,7 +490,14 @@ const Billing = () => {
       if (response.ok) {
         setShowPaymentForm(false);
         setSelectedInvoiceForPayment(null);
+        setPaymentFormData({
+          amount_paid: 0,
+          payment_method: '',
+          payment_date: new Date().toISOString().split('T')[0],
+          payment_notes: ''
+        });
         fetchInvoices();
+        alert('Payment recorded successfully!');
       } else {
         // Check if token has expired
         if (response.status === 401 && (data.message === 'Token has expired' || data.message === 'Token is invalid')) {
@@ -459,15 +522,12 @@ const Billing = () => {
       due_date: '',
       status: 'pending',
       subtotal: 0,
-      tax_rate: 0,
-      tax_amount: 0,
-      discount: 0,
       total_amount: 0,
       amount_paid: 0,
+      payment_status: '',
       payment_method: '',
-      payment_date: '',
-      payment_notes: '',
-      description: '',
+      invoice_number: '',
+      receipt_number: '',
       items: []
     });
     setCurrentItem({
@@ -552,11 +612,11 @@ const Billing = () => {
             </select>
           </div>
           <div className="flex items-center space-x-2">
-            <DollarSign className="w-5 h-5 text-gray-400" />
+            <PesoIcon className="w-5 h-5 text-gray-400" />
             <div>
               <p className="text-xs text-gray-500">Total Outstanding</p>
               <p className="text-lg font-semibold text-gray-900">
-                ${invoices.reduce((sum, inv) => sum + parseFloat(inv.balance_due), 0).toFixed(2)}
+                ₱{invoices.reduce((sum, inv) => sum + parseFloat(inv.balance_due), 0).toFixed(2)}
               </p>
             </div>
           </div>
@@ -565,18 +625,28 @@ const Billing = () => {
 
       {/* Invoice Form */}
       {showInvoiceForm && (
-        <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-semibold text-gray-900">
-              {editingInvoice ? 'Edit Invoice' : 'Create New Invoice'}
-            </h2>
-            <button
-              onClick={resetForm}
-              className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)' }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              resetForm();
+            }
+          }}
+        >
+          <div className="bg-white rounded-lg border border-gray-200 shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between z-10">
+              <h2 className="text-xl font-semibold text-gray-900">
+                {editingInvoice ? 'Edit Invoice' : 'Create New Invoice'}
+              </h2>
+              <button
+                onClick={resetForm}
+                className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -673,7 +743,7 @@ const Billing = () => {
                       <div className="flex-1">
                         <p className="font-medium text-gray-900">{item.description}</p>
                         <p className="text-sm text-gray-500">
-                          {item.quantity} x ${parseFloat(item.unit_price).toFixed(2)} = ${parseFloat(item.amount).toFixed(2)}
+                          {item.quantity} x ₱{parseFloat(item.unit_price).toFixed(2)} = ₱{parseFloat(item.amount).toFixed(2)}
                         </p>
                       </div>
                       <button
@@ -690,7 +760,9 @@ const Billing = () => {
 
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Description</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Description <span className="text-red-500">*</span>
+                  </label>
                   <input
                     type="text"
                     name="description"
@@ -698,10 +770,13 @@ const Billing = () => {
                     onChange={handleItemInputChange}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
                     placeholder="Service/Item name"
+                    required
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Quantity</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Quantity <span className="text-red-500">*</span>
+                  </label>
                   <input
                     type="number"
                     name="quantity"
@@ -710,10 +785,12 @@ const Billing = () => {
                     min="1"
                     step="1"
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                    placeholder="1"
+                    required
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Unit Price</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">Unit Price (₱)</label>
                   <input
                     type="number"
                     name="unit_price"
@@ -722,6 +799,7 @@ const Billing = () => {
                     min="0"
                     step="0.01"
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                    placeholder="0.00"
                   />
                 </div>
                 <div className="flex items-end">
@@ -736,88 +814,134 @@ const Billing = () => {
               </div>
             </div>
 
-            {/* Totals */}
+            {/* Invoice Summary */}
             <div className="border-t border-gray-200 pt-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <h3 className="text-lg font-semibold text-gray-900 mb-4">Invoice Summary</h3>
+              
+              {/* Total Amount Due */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Total Amount Due <span className="text-red-500">*</span>
+                  {invoiceFormData.items.length > 0 && (
+                    <span className="text-xs text-gray-500 ml-2">(Auto-calculated from items)</span>
+                  )}
+                </label>
+                <input
+                  type="number"
+                  name="total_amount"
+                  value={invoiceFormData.total_amount}
+                  onChange={handleInputChange}
+                  step="0.01"
+                  min="0"
+                  required
+                  readOnly={invoiceFormData.items.length > 0}
+                  className={`w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none ${
+                    invoiceFormData.items.length > 0 ? 'bg-gray-50' : ''
+                  }`}
+                  placeholder="0.00"
+                />
+                {invoiceFormData.items.length === 0 && (
+                  <p className="text-xs text-gray-500 mt-1">Enter amount manually or add items above</p>
+                )}
+              </div>
+
+              {/* Amount Paid */}
+              <div className="mt-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Amount Paid
+                </label>
+                <input
+                  type="number"
+                  name="amount_paid"
+                  value={invoiceFormData.amount_paid}
+                  onChange={handleInputChange}
+                  step="0.01"
+                  min="0"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                  placeholder="0.00"
+                />
+              </div>
+
+              {/* Payment Status */}
+              <div className="mt-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Payment Status
+                </label>
+                <select
+                  name="payment_status"
+                  value={invoiceFormData.payment_status}
+                  onChange={handleInputChange}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                >
+                  <option value="">Select status</option>
+                  <option value="Unpaid">Unpaid</option>
+                  <option value="Paid">Paid</option>
+                  <option value="Partial Payment">Partial Payment</option>
+                </select>
+              </div>
+
+              {/* Payment Method */}
+              <div className="mt-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Payment Method
+                </label>
+                <select
+                  name="payment_method"
+                  value={invoiceFormData.payment_method}
+                  onChange={handleInputChange}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                >
+                  <option value="">Select payment method</option>
+                  <option value="Cash">Cash</option>
+                  <option value="Credit Card">Credit Card</option>
+                  <option value="Debit Card">Debit Card</option>
+                  <option value="Insurance">Insurance</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+
+              {/* Invoice Number / Receipt Number */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Subtotal</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Invoice Number (Optional)
+                  </label>
                   <input
-                    type="number"
-                    name="subtotal"
-                    value={invoiceFormData.subtotal}
+                    type="text"
+                    name="invoice_number"
+                    value={invoiceFormData.invoice_number}
                     onChange={handleInputChange}
-                    min="0"
-                    step="0.01"
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                    placeholder="e.g., INV-2024-001"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Tax Rate (%)</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Receipt Number (Optional)
+                  </label>
                   <input
-                    type="number"
-                    name="tax_rate"
-                    value={invoiceFormData.tax_rate}
+                    type="text"
+                    name="receipt_number"
+                    value={invoiceFormData.receipt_number}
                     onChange={handleInputChange}
-                    min="0"
-                    step="0.01"
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Tax Amount</label>
-                  <input
-                    type="number"
-                    value={invoiceFormData.tax_amount}
-                    readOnly
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Discount</label>
-                  <input
-                    type="number"
-                    name="discount"
-                    value={invoiceFormData.discount}
-                    onChange={handleInputChange}
-                    min="0"
-                    step="0.01"
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Total Amount</label>
-                  <input
-                    type="number"
-                    value={invoiceFormData.total_amount}
-                    readOnly
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Amount Paid</label>
-                  <input
-                    type="number"
-                    name="amount_paid"
-                    value={invoiceFormData.amount_paid}
-                    onChange={handleInputChange}
-                    min="0"
-                    step="0.01"
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                    placeholder="e.g., RCP-2024-001"
                   />
                 </div>
               </div>
-            </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Description/Notes</label>
-              <textarea
-                name="description"
-                value={invoiceFormData.description}
-                onChange={handleInputChange}
-                rows="3"
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-                placeholder="Additional notes or description..."
-              />
+              {/* Balance Due Display */}
+              {invoiceFormData.total_amount && (
+                <div className="mt-4 p-4 bg-gray-50 rounded-lg border border-gray-200">
+                  <label className="block text-sm font-medium text-gray-700 mb-2">Balance Due</label>
+                  <div className="text-2xl font-bold text-gray-900">
+                    ₱{((parseFloat(invoiceFormData.total_amount) || 0) - (parseFloat(invoiceFormData.amount_paid) || 0)).toFixed(2)}
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Auto-calculated: Total Amount - Amount Paid
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200">
@@ -840,47 +964,111 @@ const Billing = () => {
               </button>
             </div>
           </form>
+            </div>
+          </div>
         </div>
       )}
 
       {/* Payment Form */}
       {showPaymentForm && selectedInvoiceForPayment && (
-        <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-semibold text-gray-900">Record Payment</h2>
-            <button
-              onClick={() => {
-                setShowPaymentForm(false);
-                setSelectedInvoiceForPayment(null);
-              }}
-              className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)' }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setShowPaymentForm(false);
+              setSelectedInvoiceForPayment(null);
+              setPaymentFormData({
+                amount_paid: 0,
+                payment_method: '',
+                payment_date: new Date().toISOString().split('T')[0],
+                payment_notes: ''
+              });
+            }
+          }}
+        >
+          <div className="bg-white rounded-lg border border-gray-200 shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between z-10">
+              <h2 className="text-xl font-semibold text-gray-900">Record Payment</h2>
+              <button
+                onClick={() => {
+                  setShowPaymentForm(false);
+                  setSelectedInvoiceForPayment(null);
+                  setPaymentFormData({
+                    amount_paid: 0,
+                    payment_method: '',
+                    payment_date: new Date().toISOString().split('T')[0],
+                    payment_notes: ''
+                  });
+                }}
+                className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6">
           <div className="mb-4 p-4 bg-gray-50 rounded-lg">
             <p className="text-sm text-gray-600">Invoice: <span className="font-medium">{selectedInvoiceForPayment.invoice_number}</span></p>
-            <p className="text-sm text-gray-600">Total: <span className="font-medium">${parseFloat(selectedInvoiceForPayment.total_amount).toFixed(2)}</span></p>
-            <p className="text-sm text-gray-600">Balance Due: <span className="font-medium">${parseFloat(selectedInvoiceForPayment.balance_due).toFixed(2)}</span></p>
+            <p className="text-sm text-gray-600">Total: <span className="font-medium">₱{parseFloat(selectedInvoiceForPayment.total_amount).toFixed(2)}</span></p>
+            <p className="text-sm text-gray-600">Amount Paid: <span className="font-medium">₱{parseFloat(selectedInvoiceForPayment.amount_paid || 0).toFixed(2)}</span></p>
+            <p className="text-sm text-gray-600">Balance Due: <span className="font-medium text-red-600">₱{parseFloat(selectedInvoiceForPayment.balance_due).toFixed(2)}</span></p>
           </div>
           <form onSubmit={handlePaymentSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+            {/* Payment Amount Field */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-sm font-medium text-gray-700">
                   Payment Amount <span className="text-red-500">*</span>
                 </label>
-                <input
-                  type="number"
-                  name="amount_paid"
-                  value={paymentFormData.amount_paid}
-                  onChange={(e) => setPaymentFormData(prev => ({ ...prev, amount_paid: e.target.value }))}
-                  min="0"
-                  max={selectedInvoiceForPayment.balance_due}
-                  step="0.01"
-                  required
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-                />
+                <div className="flex items-center space-x-2">
+                  <button
+                    type="button"
+                    onClick={handlePayFullAmount}
+                    className="text-xs px-2 py-1 bg-blue-50 text-blue-600 rounded hover:bg-blue-100 transition-colors"
+                  >
+                    Pay Full Amount
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePayPartialAmount}
+                    className="text-xs px-2 py-1 bg-gray-50 text-gray-600 rounded hover:bg-gray-100 transition-colors"
+                  >
+                    Pay Partial
+                  </button>
+                </div>
               </div>
+              <input
+                type="number"
+                name="amount_paid"
+                value={paymentFormData.amount_paid}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setPaymentFormData(prev => ({ ...prev, amount_paid: value }));
+                }}
+                min="0"
+                max={selectedInvoiceForPayment.balance_due}
+                step="0.01"
+                required
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                placeholder={`Enter amount (max: ₱${parseFloat(selectedInvoiceForPayment.balance_due).toFixed(2)})`}
+              />
+              {paymentFormData.amount_paid && parseFloat(paymentFormData.amount_paid) > 0 && (
+                <div className="mt-2 p-2 bg-blue-50 rounded-lg">
+                  <p className="text-xs text-gray-600">
+                    Remaining Balance After Payment: <span className="font-semibold text-gray-900">
+                      ₱{(parseFloat(selectedInvoiceForPayment.balance_due) - parseFloat(paymentFormData.amount_paid || 0)).toFixed(2)}
+                    </span>
+                  </p>
+                  {parseFloat(paymentFormData.amount_paid) < parseFloat(selectedInvoiceForPayment.balance_due) && (
+                    <p className="text-xs text-blue-600 mt-1">
+                      This will be recorded as a partial payment
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Payment Method <span className="text-red-500">*</span>
@@ -893,13 +1081,13 @@ const Billing = () => {
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
                 >
                   <option value="">Select method</option>
-                  <option value="cash">Cash</option>
-                  <option value="credit_card">Credit Card</option>
-                  <option value="debit_card">Debit Card</option>
-                  <option value="check">Check</option>
-                  <option value="bank_transfer">Bank Transfer</option>
-                  <option value="insurance">Insurance</option>
-                  <option value="other">Other</option>
+                  <option value="Cash">Cash</option>
+                  <option value="Credit Card">Credit Card</option>
+                  <option value="Debit Card">Debit Card</option>
+                  <option value="Check">Check</option>
+                  <option value="Bank Transfer">Bank Transfer</option>
+                  <option value="Insurance">Insurance</option>
+                  <option value="Other">Other</option>
                 </select>
               </div>
               <div>
@@ -933,6 +1121,12 @@ const Billing = () => {
                 onClick={() => {
                   setShowPaymentForm(false);
                   setSelectedInvoiceForPayment(null);
+                  setPaymentFormData({
+                    amount_paid: 0,
+                    payment_method: '',
+                    payment_date: new Date().toISOString().split('T')[0],
+                    payment_notes: ''
+                  });
                 }}
                 className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors"
               >
@@ -950,6 +1144,8 @@ const Billing = () => {
               </button>
             </div>
           </form>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1009,19 +1205,19 @@ const Billing = () => {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="text-sm font-medium text-gray-900">
-                        ${parseFloat(invoice.total_amount).toFixed(2)}
+                        ₱{parseFloat(invoice.total_amount).toFixed(2)}
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="text-sm text-gray-900">
-                        ${parseFloat(invoice.amount_paid).toFixed(2)}
+                        ₱{parseFloat(invoice.amount_paid).toFixed(2)}
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className={`text-sm font-medium ${
                         parseFloat(invoice.balance_due) > 0 ? 'text-red-600' : 'text-green-600'
                       }`}>
-                        ${parseFloat(invoice.balance_due).toFixed(2)}
+                        ₱{parseFloat(invoice.balance_due).toFixed(2)}
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">

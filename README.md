@@ -1,16 +1,30 @@
-# React + Vite
+# IntelliDent
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Dental practice management: React (Vite) frontend, Flask API, MySQL.
 
-Currently, two official plugins are available:
+## Run with Docker
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+See **[DOCKER_SETUP.md](DOCKER_SETUP.md)** for `docker-compose` instructions, ports, and troubleshooting.
 
-## React Compiler
+For verification emails, copy **`.env.example`** to **`.env`** in the project root and set the `SMTP_*` variables (use an app password for Gmail).
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Run locally (no Docker)
 
-## Expanding the ESLint configuration
+See **[SETUP.md](SETUP.md)** for Node, Python, and MySQL / Workbench setup.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Project layout
+
+| Path | Role |
+|------|------|
+| `src/` | React UI |
+| `backend/` | Flask API (`app.py`) |
+| `database/schema.sql` | MySQL schema (used by Docker on first DB init) |
+
+## Common commands
+
+```bash
+npm install && npm run dev    # frontend: http://localhost:5173
+cd backend && pip install -r requirements.txt && python app.py   # API: port 5000 locally
+```
+
+With Docker, the API is exposed at **http://localhost:5001** on the host.

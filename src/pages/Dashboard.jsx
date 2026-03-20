@@ -42,7 +42,7 @@ const Dashboard = () => {
     { 
       icon: TrendingUp, 
       label: 'Revenue (MTD)', 
-      value: '$0', 
+            value: '₱0',
       change: 'Loading...',
       trend: 'neutral',
       color: 'bg-purple-50 text-purple-600'
@@ -103,7 +103,7 @@ const Dashboard = () => {
           { 
             icon: TrendingUp, 
             label: 'Revenue (MTD)', 
-            value: `$${statsData.revenue_mtd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 
+            value: `₱${statsData.revenue_mtd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 
             change: statsData.revenue_change >= 0 
               ? `+${statsData.revenue_change.toFixed(1)}% vs last month` 
               : `${statsData.revenue_change.toFixed(1)}% vs last month`,
@@ -171,14 +171,14 @@ const Dashboard = () => {
           </p>
         </div>
         <button 
-          onClick={() => navigate(user?.role === 'patient' ? '/patient/appointments' : '/appointments')}
+          onClick={() => navigate('/appointments')}
           className="px-4 py-2 rounded-lg text-white font-medium transition-colors flex items-center space-x-2"
           style={{ backgroundColor: '#0047ff' }}
           onMouseEnter={(e) => e.target.style.backgroundColor = '#0038e6'}
           onMouseLeave={(e) => e.target.style.backgroundColor = '#0047ff'}
         >
           <Calendar className="w-4 h-4" />
-          <span>{user?.role === 'patient' ? 'Schedule Appointment' : 'New Appointment'}</span>
+          <span>New Appointment</span>
         </button>
       </div>
 
@@ -270,45 +270,6 @@ const Dashboard = () => {
         )}
       </div>
 
-      {/* Quick Actions */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-white rounded-lg p-6 border border-gray-200 hover:shadow-md transition-shadow">
-          <h3 className="text-lg font-semibold text-gray-900 mb-2">Quick Stats</h3>
-          <p className="text-sm text-gray-600 mb-4">Average wait time: 8 minutes</p>
-          <div className="space-y-2">
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Checkups</span>
-              <span className="font-medium">45%</span>
-            </div>
-            <div className="w-full bg-gray-200 rounded-full h-2">
-              <div className="bg-primary-600 h-2 rounded-full" style={{ width: '45%' }}></div>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-lg p-6 border border-gray-200 hover:shadow-md transition-shadow">
-          <h3 className="text-lg font-semibold text-gray-900 mb-2">Treatment Types</h3>
-          <p className="text-sm text-gray-600 mb-4">This week's distribution</p>
-          <div className="space-y-2">
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Procedures</span>
-              <span className="font-medium">32%</span>
-            </div>
-            <div className="w-full bg-gray-200 rounded-full h-2">
-              <div className="bg-green-600 h-2 rounded-full" style={{ width: '32%' }}></div>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-lg p-6 border border-gray-200 hover:shadow-md transition-shadow">
-          <h3 className="text-lg font-semibold text-gray-900 mb-2">Patient Satisfaction</h3>
-          <p className="text-sm text-gray-600 mb-4">Based on recent feedback</p>
-          <div className="flex items-end space-x-1">
-            <div className="text-3xl font-bold text-gray-900">4.8</div>
-            <div className="text-yellow-500 text-lg mb-1">★★★★★</div>
-          </div>
-        </div>
-      </div>
     </div>
   );
 };

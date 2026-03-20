@@ -13,4 +13,3 @@ ENV/
 .env
 *.md
 .Dockerfile
-check_setup.py

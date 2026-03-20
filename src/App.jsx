@@ -10,10 +10,8 @@ import Records from './pages/Records';
 import Billing from './pages/Billing';
 import Settings from './pages/Settings';
 import UserManagement from './pages/UserManagement';
-import PatientProfile from './pages/PatientProfile';
-import PatientAppointments from './pages/PatientAppointments';
-import PatientRecords from './pages/PatientRecords';
-import PatientBilling from './pages/PatientBilling';
+import VerifyEmail from './pages/VerifyEmail';
+import WaitingForVerification from './pages/WaitingForVerification';
 
 function App() {
   return (
@@ -21,6 +19,15 @@ function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/verify-email" element={<VerifyEmail />} />
+          <Route
+            path="/waiting-for-verification"
+            element={
+              <ProtectedRoute>
+                <WaitingForVerification />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/"
             element={
@@ -36,11 +43,6 @@ function App() {
             <Route path="billing" element={<Billing />} />
             <Route path="settings" element={<Settings />} />
             <Route path="users" element={<UserManagement />} />
-            {/* Patient-specific routes */}
-            <Route path="patient/profile" element={<PatientProfile />} />
-            <Route path="patient/appointments" element={<PatientAppointments />} />
-            <Route path="patient/records" element={<PatientRecords />} />
-            <Route path="patient/billing" element={<PatientBilling />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

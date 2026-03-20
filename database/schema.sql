@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS users (
     last_name VARCHAR(100) NOT NULL,
     role VARCHAR(50) DEFAULT 'patient',
     approval_status VARCHAR(50) DEFAULT 'pending',
+    email_verified BOOLEAN DEFAULT FALSE,
+    verification_token VARCHAR(255),
+    verification_token_expires DATETIME,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_email (email),
@@ -35,6 +38,7 @@ CREATE TABLE IF NOT EXISTS appointments (
     status VARCHAR(50) DEFAULT 'pending',
     is_online BOOLEAN DEFAULT FALSE,
     notes TEXT,
+    reminder_sent BOOLEAN DEFAULT FALSE,
     dentist_id INT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -129,4 +133,5 @@ CREATE TABLE IF NOT EXISTS invoices (
 
 -- Note: The default admin user will be created automatically by the Flask app
 -- when it initializes. The password will be: admin123
--- Email: admin@intellident.com
+-- Email: suariojohnrodmhar52@gmail.com
+-- Name: John Suario

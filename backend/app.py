@@ -7,6 +7,13 @@ import jwt
 import datetime
 import os
 from functools import wraps
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+import secrets
+import hashlib
+import threading
+import time
 
 app = Flask(__name__)
 CORS(app)
@@ -14,6 +21,14 @@ CORS(app)
 # Configuration
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'your-secret-key-change-in-production')
 app.config['JWT_EXPIRATION_DELTA'] = datetime.timedelta(hours=24)
+
+# Email configuration
+SMTP_HOST = os.environ.get('SMTP_HOST', 'smtp.gmail.com')
+SMTP_PORT = int(os.environ.get('SMTP_PORT', 587))
+SMTP_USER = os.environ.get('SMTP_USER', '')
+SMTP_PASSWORD = os.environ.get('SMTP_PASSWORD', '')
+SMTP_FROM_EMAIL = os.environ.get('SMTP_FROM_EMAIL', SMTP_USER)
+FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:5173')
 
 # Database configuration
 DB_CONFIG = {
@@ -69,6 +84,22 @@ def init_db():
         except:
             pass  # Column already exists
         
+        # Add email verification columns if they don't exist
+        try:
+            cursor.execute("ALTER TABLE users ADD COLUMN email_verified BOOLEAN DEFAULT FALSE")
+        except:
+            pass  # Column already exists
+        
+        try:
+            cursor.execute("ALTER TABLE users ADD COLUMN verification_token VARCHAR(255)")
+        except:
+            pass  # Column already exists
+        
+        try:
+            cursor.execute("ALTER TABLE users ADD COLUMN verification_token_expires DATETIME")
+        except:
+            pass  # Column already exists
+        
         # Create appointments table
         create_appointments_table = """
         CREATE TABLE IF NOT EXISTS appointments (
@@ -94,6 +125,12 @@ def init_db():
         )
         """
         cursor.execute(create_appointments_table)
+        
+        # Add reminder_sent column if it doesn't exist (for existing databases)
+        try:
+            cursor.execute("ALTER TABLE appointments ADD COLUMN reminder_sent BOOLEAN DEFAULT FALSE")
+        except:
+            pass  # Column already exists
         
         # Add dentist_id column if it doesn't exist (for existing databases)
         try:
@@ -210,11 +247,11 @@ def init_db():
         if cursor.fetchone()[0] == 0:
             default_password = generate_password_hash('admin123')
             insert_admin = """
-            INSERT INTO users (email, password_hash, first_name, last_name, role, approval_status)
-            VALUES (%s, %s, %s, %s, %s, %s)
+            INSERT INTO users (email, password_hash, first_name, last_name, role, approval_status, email_verified)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
             """
-            cursor.execute(insert_admin, ('admin@intellident.com', default_password, 'Admin', 'User', 'admin', 'approved'))
-            print("Default admin user created: admin@intellident.com / admin123")
+            cursor.execute(insert_admin, ('suariojohnrodmhar52@gmail.com', default_password, 'John', 'Suario', 'admin', 'approved', False))
+            print("Default admin user created: suariojohnrodmhar52@gmail.com / admin123")
         
         connection.commit()
         cursor.close()
@@ -236,6 +273,228 @@ def generate_token(user_id, email):
         'exp': datetime.datetime.utcnow() + app.config['JWT_EXPIRATION_DELTA']
     }
     return jwt.encode(payload, app.config['SECRET_KEY'], algorithm='HS256')
+
+
+def generate_verification_token():
+    """Generate a secure verification token"""
+    return secrets.token_urlsafe(32)
+
+
+def send_verification_email(email, verification_token, first_name='User'):
+    """Send verification email to user"""
+    if not SMTP_USER or not SMTP_PASSWORD:
+        print("SMTP credentials not configured. Skipping email send.")
+        print(f"Verification token for {email}: {verification_token}")
+        return False
+    
+    try:
+        verification_url = f"{FRONTEND_URL}/verify-email?token={verification_token}"
+        
+        # Create message
+        msg = MIMEMultipart('alternative')
+        msg['Subject'] = 'Verify Your Email - Intellident'
+        msg['From'] = SMTP_FROM_EMAIL
+        msg['To'] = email
+        
+        # Email body
+        html_body = f"""
+        <html>
+          <body>
+            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+              <h2 style="color: #0047ff;">Email Verification Required</h2>
+              <p>Hello {first_name},</p>
+              <p>Thank you for registering with Intellident. Please verify your email address by clicking the button below:</p>
+              <div style="text-align: center; margin: 30px 0;">
+                <a href="{verification_url}" 
+                   style="background-color: #0047ff; color: white; padding: 12px 30px; 
+                          text-decoration: none; border-radius: 5px; display: inline-block;">
+                  Verify Email Address
+                </a>
+              </div>
+              <p>Or copy and paste this link into your browser:</p>
+              <p style="word-break: break-all; color: #666;">{verification_url}</p>
+              <p>This verification link will expire in 24 hours.</p>
+              <p>If you didn't create an account, please ignore this email.</p>
+              <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;">
+              <p style="color: #999; font-size: 12px;">Intellident Dental Management System</p>
+            </div>
+          </body>
+        </html>
+        """
+        
+        text_body = f"""
+        Email Verification Required
+        
+        Hello {first_name},
+        
+        Thank you for registering with Intellident. Please verify your email address by visiting:
+        {verification_url}
+        
+        This verification link will expire in 24 hours.
+        
+        If you didn't create an account, please ignore this email.
+        
+        Intellident Dental Management System
+        """
+        
+        # Attach parts
+        part1 = MIMEText(text_body, 'plain')
+        part2 = MIMEText(html_body, 'html')
+        
+        msg.attach(part1)
+        msg.attach(part2)
+        
+        # Send email
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT) as server:
+            server.starttls()
+            server.login(SMTP_USER, SMTP_PASSWORD)
+            server.send_message(msg)
+        
+        print(f"Verification email sent to {email}")
+        return True
+    except Exception as e:
+        print(f"Error sending verification email: {e}")
+        # Don't fail user creation if email fails - just log it
+        print(f"Verification token for {email}: {verification_token}")
+        return False
+
+
+def send_appointment_reminder_email(email, patient_name, appointment_date, appointment_time, appointment_type):
+    """Send appointment reminder email to patient
+    Returns: (success: bool, error_message: str or None)
+    """
+    if not SMTP_USER or not SMTP_PASSWORD:
+        error_msg = "SMTP credentials not configured"
+        print(f"SMTP credentials not configured. Skipping appointment reminder email.")
+        print(f"Reminder for {email}: Appointment on {appointment_date} at {appointment_time}")
+        return False, error_msg
+    
+    try:
+        # Format date and time
+        date_obj = appointment_date
+        if isinstance(date_obj, str):
+            date_obj = datetime.datetime.strptime(date_obj, '%Y-%m-%d').date()
+        
+        formatted_date = date_obj.strftime('%B %d, %Y')  # e.g., "January 20, 2026"
+        
+        # Format time
+        time_obj = appointment_time
+        
+        # Handle different time formats from database
+        if isinstance(time_obj, datetime.timedelta):
+            # MySQL TIME type can return as timedelta
+            total_seconds = int(time_obj.total_seconds())
+            hours = total_seconds // 3600
+            minutes = (total_seconds % 3600) // 60
+            time_obj = datetime.time(hours % 24, minutes)
+        elif isinstance(time_obj, str):
+            # Handle string format "HH:MM:SS" or "HH:MM"
+            if len(time_obj) == 5:  # HH:MM
+                time_obj = datetime.datetime.strptime(time_obj, '%H:%M').time()
+            else:  # HH:MM:SS
+                time_obj = datetime.datetime.strptime(time_obj, '%H:%M:%S').time()
+        elif isinstance(time_obj, datetime.time):
+            # Already a time object, use as is
+            pass
+        else:
+            # Try to convert to string first, then parse
+            time_str = str(time_obj)
+            if len(time_str) == 5:  # HH:MM
+                time_obj = datetime.datetime.strptime(time_str, '%H:%M').time()
+            else:  # HH:MM:SS (take first 8 chars)
+                time_obj = datetime.datetime.strptime(time_str[:8], '%H:%M:%S').time()
+        
+        formatted_time = time_obj.strftime('%I:%M %p')  # e.g., "02:30 PM"
+        
+        # Create message
+        msg = MIMEMultipart('alternative')
+        msg['Subject'] = f'Appointment Reminder - {appointment_type} on {formatted_date}'
+        msg['From'] = SMTP_FROM_EMAIL
+        msg['To'] = email
+        
+        # Email body
+        html_body = f"""
+        <html>
+          <body>
+            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+              <h2 style="color: #0047ff;">Appointment Reminder</h2>
+              <p>Hello {patient_name},</p>
+              <p>This is a friendly reminder about your upcoming appointment with Intellident Dental Clinic.</p>
+              
+              <div style="background-color: #f5f5f5; padding: 20px; border-radius: 8px; margin: 20px 0;">
+                <h3 style="color: #333; margin-top: 0;">Appointment Details</h3>
+                <p style="margin: 10px 0;"><strong>Type:</strong> {appointment_type}</p>
+                <p style="margin: 10px 0;"><strong>Date:</strong> {formatted_date}</p>
+                <p style="margin: 10px 0;"><strong>Time:</strong> {formatted_time}</p>
+              </div>
+              
+              <p>Please arrive 10 minutes before your scheduled appointment time.</p>
+              <p>If you need to reschedule or cancel, please contact us at your earliest convenience.</p>
+              
+              <p>We look forward to seeing you!</p>
+              
+              <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;">
+              <p style="color: #999; font-size: 12px;">Intellident Dental Management System</p>
+              <p style="color: #999; font-size: 12px;">This is an automated reminder. Please do not reply to this email.</p>
+            </div>
+          </body>
+        </html>
+        """
+        
+        text_body = f"""
+        Appointment Reminder
+        
+        Hello {patient_name},
+        
+        This is a friendly reminder about your upcoming appointment with Intellident Dental Clinic.
+        
+        Appointment Details:
+        Type: {appointment_type}
+        Date: {formatted_date}
+        Time: {formatted_time}
+        
+        Please arrive 10 minutes before your scheduled appointment time.
+        If you need to reschedule or cancel, please contact us at your earliest convenience.
+        
+        We look forward to seeing you!
+        
+        Intellident Dental Management System
+        This is an automated reminder. Please do not reply to this email.
+        """
+        
+        # Attach parts
+        part1 = MIMEText(text_body, 'plain')
+        part2 = MIMEText(html_body, 'html')
+        
+        msg.attach(part1)
+        msg.attach(part2)
+        
+        # Send email
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT) as server:
+            server.starttls()
+            server.login(SMTP_USER, SMTP_PASSWORD)
+            server.send_message(msg)
+        
+        print(f"Appointment reminder email sent to {email} for appointment on {formatted_date}")
+        return True, None
+    except smtplib.SMTPAuthenticationError as e:
+        error_msg = f"SMTP authentication failed: {str(e)}"
+        print(f"Error sending appointment reminder email to {email}: {error_msg}")
+        return False, error_msg
+    except smtplib.SMTPRecipientsRefused as e:
+        error_msg = f"Recipient email address refused: {str(e)}"
+        print(f"Error sending appointment reminder email to {email}: {error_msg}")
+        return False, error_msg
+    except smtplib.SMTPServerDisconnected as e:
+        error_msg = f"SMTP server disconnected: {str(e)}"
+        print(f"Error sending appointment reminder email to {email}: {error_msg}")
+        return False, error_msg
+    except Exception as e:
+        error_msg = f"Failed to send email: {str(e)}"
+        print(f"Error sending appointment reminder email to {email}: {error_msg}")
+        import traceback
+        traceback.print_exc()
+        return False, error_msg
 
 
 def token_required(f):
@@ -319,6 +578,17 @@ def login():
             connection.close()
             return jsonify({'message': 'Invalid email or password'}), 401
         
+        # Check email verification
+        # Handle MySQL boolean values (0/1 or True/False)
+        email_verified = user.get('email_verified', False)
+        if email_verified is None:
+            email_verified = False
+        elif isinstance(email_verified, int):
+            email_verified = bool(email_verified)
+        elif isinstance(email_verified, str):
+            email_verified = email_verified.lower() in ('true', '1', 'yes')
+        
+        # Allow login even if email is not verified, but mark it for frontend to handle
         # Check approval status for non-admin users
         approval_status = user.get('approval_status', 'approved')
         if user['role'] != 'admin' and approval_status != 'approved':
@@ -337,7 +607,8 @@ def login():
             'first_name': user['first_name'],
             'last_name': user['last_name'],
             'role': user['role'],
-            'approval_status': approval_status
+            'approval_status': approval_status,
+            'email_verified': email_verified
         }
         
         cursor.close()
@@ -382,21 +653,30 @@ def register():
         
         # Create new user
         password_hash = generate_password_hash(password)
+        verification_token = generate_verification_token()
+        token_expires = datetime.datetime.utcnow() + datetime.timedelta(hours=24)
+        
         # New registrations default to 'patient' role with 'pending' approval
         insert_query = """
-        INSERT INTO users (email, password_hash, first_name, last_name, role, approval_status)
-        VALUES (%s, %s, %s, %s, %s, %s)
+        INSERT INTO users (email, password_hash, first_name, last_name, role, approval_status, 
+                          email_verified, verification_token, verification_token_expires)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         """
-        cursor.execute(insert_query, (email, password_hash, first_name, last_name, 'patient', 'pending'))
+        cursor.execute(insert_query, (email, password_hash, first_name, last_name, 'patient', 'pending', 
+                                     False, verification_token, token_expires))
         user_id = cursor.lastrowid
+        
+        # Send verification email
+        send_verification_email(email, verification_token, first_name)
         
         connection.commit()
         cursor.close()
         connection.close()
         
         return jsonify({
-            'message': 'User registered successfully',
-            'user_id': user_id
+            'message': 'User registered successfully. Please check your email to verify your account.',
+            'user_id': user_id,
+            'email_verification_required': True
         }), 201
         
     except Exception as e:
@@ -414,7 +694,7 @@ def verify_token(current_user_id):
             return jsonify({'message': 'Database connection failed'}), 500
         
         cursor = connection.cursor(dictionary=True)
-        cursor.execute("SELECT id, email, first_name, last_name, role FROM users WHERE id = %s", (current_user_id,))
+        cursor.execute("SELECT id, email, first_name, last_name, role, email_verified FROM users WHERE id = %s", (current_user_id,))
         user = cursor.fetchone()
         
         cursor.close()
@@ -428,6 +708,132 @@ def verify_token(current_user_id):
     except Exception as e:
         print(f"Token verification error: {e}")
         return jsonify({'message': 'An error occurred during token verification'}), 500
+
+
+@app.route('/api/auth/verify-email', methods=['POST'])
+def verify_email():
+    """Verify email address using verification token"""
+    try:
+        data = request.get_json()
+        token = data.get('token')
+        
+        if not token:
+            return jsonify({'message': 'Verification token is required'}), 400
+        
+        # Strip whitespace from token
+        token = token.strip()
+        
+        connection = get_db_connection()
+        if not connection:
+            return jsonify({'message': 'Database connection failed'}), 500
+        
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute("""
+            SELECT id, email, first_name, verification_token_expires, email_verified
+            FROM users 
+            WHERE verification_token = %s
+        """, (token,))
+        user = cursor.fetchone()
+        
+        if not user:
+            cursor.close()
+            connection.close()
+            return jsonify({'message': 'Invalid or expired verification token'}), 400
+        
+        # Check if already verified
+        email_verified = user.get('email_verified', False)
+        if email_verified or (isinstance(email_verified, int) and email_verified == 1):
+            cursor.close()
+            connection.close()
+            return jsonify({'message': 'Email is already verified'}), 400
+        
+        # Check if token has expired
+        if user['verification_token_expires']:
+            expires = user['verification_token_expires']
+            if isinstance(expires, str):
+                expires = datetime.datetime.fromisoformat(expires.replace('Z', '+00:00'))
+            if datetime.datetime.utcnow() > expires:
+                cursor.close()
+                connection.close()
+                return jsonify({'message': 'Verification token has expired. Please request a new one.'}), 400
+        
+        # Update user to verified
+        cursor.execute("""
+            UPDATE users 
+            SET email_verified = TRUE, 
+                verification_token = NULL, 
+                verification_token_expires = NULL 
+            WHERE id = %s
+        """, (user['id'],))
+        
+        connection.commit()
+        cursor.close()
+        connection.close()
+        
+        return jsonify({
+            'message': 'Email verified successfully. You can now log in.',
+            'email_verified': True
+        }), 200
+        
+    except Exception as e:
+        print(f"Email verification error: {e}")
+        return jsonify({'message': 'An error occurred during email verification'}), 500
+
+
+@app.route('/api/auth/resend-verification', methods=['POST'])
+def resend_verification_email():
+    """Resend verification email"""
+    try:
+        data = request.get_json()
+        email = data.get('email')
+        
+        if not email:
+            return jsonify({'message': 'Email is required'}), 400
+        
+        connection = get_db_connection()
+        if not connection:
+            return jsonify({'message': 'Database connection failed'}), 500
+        
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute("SELECT id, email, first_name, email_verified FROM users WHERE email = %s", (email,))
+        user = cursor.fetchone()
+        
+        if not user:
+            cursor.close()
+            connection.close()
+            # Don't reveal if email exists for security
+            return jsonify({'message': 'If an account exists with this email, a verification link has been sent.'}), 200
+        
+        # If already verified, don't send again
+        if user.get('email_verified'):
+            cursor.close()
+            connection.close()
+            return jsonify({'message': 'Email is already verified'}), 400
+        
+        # Generate new verification token
+        verification_token = generate_verification_token()
+        token_expires = datetime.datetime.utcnow() + datetime.timedelta(hours=24)
+        
+        cursor.execute("""
+            UPDATE users 
+            SET verification_token = %s, verification_token_expires = %s 
+            WHERE id = %s
+        """, (verification_token, token_expires, user['id']))
+        
+        # Send verification email
+        send_verification_email(user['email'], verification_token, user['first_name'])
+        
+        connection.commit()
+        cursor.close()
+        connection.close()
+        
+        return jsonify({
+            'message': 'Verification email has been sent. Please check your inbox.'
+        }), 200
+        
+    except Exception as e:
+        print(f"Resend verification error: {e}")
+        return jsonify({'message': 'An error occurred while sending verification email'}), 500
 
 
 @app.route('/api/health', methods=['GET'])
@@ -809,6 +1215,169 @@ def delete_appointment(current_user_id, appointment_id):
         return jsonify({'message': 'An error occurred while deleting appointment'}), 500
 
 
+@app.route('/api/appointments/send-reminders', methods=['POST'])
+@token_required
+@admin_required
+def send_appointment_reminders(current_user_id):
+    """Send reminder emails for appointments scheduled for tomorrow (admin only)"""
+    try:
+        connection = get_db_connection()
+        if not connection:
+            return jsonify({'message': 'Database connection failed'}), 500
+        
+        cursor = connection.cursor(dictionary=True)
+        
+        # Get tomorrow's date
+        tomorrow = datetime.date.today() + datetime.timedelta(days=1)
+        
+        # Find appointments for tomorrow that haven't had reminders sent
+        # Include appointments with status 'scheduled', 'pending', or 'confirmed'
+        query = """
+            SELECT id, patient_name, patient_email, appointment_date, appointment_time, appointment_type
+            FROM appointments
+            WHERE appointment_date = %s
+            AND reminder_sent = FALSE
+            AND status IN ('scheduled', 'pending', 'confirmed', 'Scheduled', 'Pending', 'Confirmed')
+            AND patient_email IS NOT NULL
+            AND patient_email != ''
+        """
+        cursor.execute(query, (tomorrow,))
+        appointments = cursor.fetchall()
+        
+        sent_count = 0
+        failed_count = 0
+        skipped_count = 0
+        error_details = []
+        
+        # Check SMTP configuration first
+        if not SMTP_USER or not SMTP_PASSWORD:
+            cursor.close()
+            connection.close()
+            return jsonify({
+                'message': 'SMTP credentials are not configured. Please configure SMTP_USER and SMTP_PASSWORD in environment variables.',
+                'sent': 0,
+                'failed': 0,
+                'total_found': len(appointments)
+            }), 400
+        
+        for appointment in appointments:
+            try:
+                # Send reminder email
+                success, error_msg = send_appointment_reminder_email(
+                    email=appointment['patient_email'],
+                    patient_name=appointment['patient_name'],
+                    appointment_date=appointment['appointment_date'],
+                    appointment_time=appointment['appointment_time'],
+                    appointment_type=appointment['appointment_type']
+                )
+                
+                if success:
+                    # Mark reminder as sent
+                    cursor.execute(
+                        "UPDATE appointments SET reminder_sent = TRUE WHERE id = %s",
+                        (appointment['id'],)
+                    )
+                    sent_count += 1
+                else:
+                    failed_count += 1
+                    if error_msg:
+                        error_details.append(f"Failed to send to {appointment['patient_email']}: {error_msg}")
+                    else:
+                        error_details.append(f"Failed to send to {appointment['patient_email']}")
+            except Exception as e:
+                error_msg = str(e)
+                print(f"Error sending reminder for appointment {appointment['id']}: {error_msg}")
+                failed_count += 1
+                error_details.append(f"Error for {appointment['patient_email']}: {error_msg}")
+        
+        connection.commit()
+        cursor.close()
+        connection.close()
+        
+        response_data = {
+            'message': f'Reminder emails processed: {sent_count} sent, {failed_count} failed',
+            'sent': sent_count,
+            'failed': failed_count,
+            'total_found': len(appointments)
+        }
+        
+        # Include error details if there were failures
+        if error_details:
+            response_data['error_details'] = error_details[:5]  # Limit to first 5 errors
+        
+        return jsonify(response_data), 200
+        
+    except Exception as e:
+        print(f"Send reminders error: {e}")
+        import traceback
+        traceback.print_exc()
+        error_message = f'An error occurred while sending reminder emails: {str(e)}'
+        return jsonify({'message': error_message}), 500
+
+
+def check_and_send_appointment_reminders():
+    """Background function to check and send appointment reminders for tomorrow"""
+    try:
+        connection = get_db_connection()
+        if not connection:
+            print("Database connection failed. Cannot send appointment reminders.")
+            return
+        
+        cursor = connection.cursor(dictionary=True)
+        
+        # Get tomorrow's date
+        tomorrow = datetime.date.today() + datetime.timedelta(days=1)
+        
+        # Find appointments for tomorrow that haven't had reminders sent
+        # Include appointments with status 'scheduled', 'pending', or 'confirmed'
+        query = """
+            SELECT id, patient_name, patient_email, appointment_date, appointment_time, appointment_type
+            FROM appointments
+            WHERE appointment_date = %s
+            AND reminder_sent = FALSE
+            AND status IN ('scheduled', 'pending', 'confirmed', 'Scheduled', 'Pending', 'Confirmed')
+            AND patient_email IS NOT NULL
+            AND patient_email != ''
+        """
+        cursor.execute(query, (tomorrow,))
+        appointments = cursor.fetchall()
+        
+        sent_count = 0
+        
+        for appointment in appointments:
+            try:
+                # Send reminder email
+                success, error_msg = send_appointment_reminder_email(
+                    email=appointment['patient_email'],
+                    patient_name=appointment['patient_name'],
+                    appointment_date=appointment['appointment_date'],
+                    appointment_time=appointment['appointment_time'],
+                    appointment_type=appointment['appointment_type']
+                )
+                
+                if success:
+                    # Mark reminder as sent
+                    cursor.execute(
+                        "UPDATE appointments SET reminder_sent = TRUE WHERE id = %s",
+                        (appointment['id'],)
+                    )
+                    sent_count += 1
+            except Exception as e:
+                print(f"Error sending reminder for appointment {appointment['id']}: {e}")
+        
+        if sent_count > 0:
+            connection.commit()
+            print(f"Sent {sent_count} appointment reminder email(s) for {tomorrow}")
+        
+        cursor.close()
+        connection.close()
+        
+    except Exception as e:
+        print(f"Error in check_and_send_appointment_reminders: {e}")
+        import traceback
+        traceback.print_exc()
+
+
 # ==================== PATIENTS ENDPOINTS ====================
 
 @app.route('/api/patients', methods=['POST'])
@@ -828,7 +1397,7 @@ def create_patient(current_user_id):
         if not connection:
             return jsonify({'message': 'Database connection failed'}), 500
         
-        cursor = connection.cursor()
+        cursor = connection.cursor(dictionary=True)
         
         # Check if patient_id already exists
         cursor.execute("SELECT id FROM patients WHERE patient_id = %s", (data.get('patient_id'),))
@@ -840,7 +1409,7 @@ def create_patient(current_user_id):
         # Get user role to set dentist_id if dentist
         cursor.execute("SELECT role FROM users WHERE id = %s", (current_user_id,))
         user = cursor.fetchone()
-        dentist_id = current_user_id if user and user['role'] == 'dentist' else None
+        dentist_id = current_user_id if user and user.get('role') == 'dentist' else None
         
         # Insert patient
         insert_query = """
@@ -959,8 +1528,9 @@ def get_patients(current_user_id):
                 'id': patient['id'],
                 'patient_id': patient['patient_id'],
                 'first_name': patient['first_name'],
+                'middle_name': patient.get('middle_name') or '',
                 'last_name': patient['last_name'],
-                'full_name': f"{patient['first_name']} {patient['last_name']}",
+                'full_name': f"{patient['first_name']} {patient.get('middle_name', '')} {patient['last_name']}".replace('  ', ' ').strip(),
                 'email': patient['email'] or '',
                 'phone': patient['phone'] or '',
                 'date_of_birth': str(patient['date_of_birth']) if patient['date_of_birth'] else '',
@@ -1674,11 +2244,12 @@ def get_dashboard_stats(current_user_id):
             dentist_filter = " AND (dentist_id = %s OR dentist_id IS NULL)"
             dentist_params = [current_user_id]
         
-        # Get today's appointments count
+        # Get today's appointments count (excluding completed appointments)
         cursor.execute(f"""
             SELECT COUNT(*) as count 
             FROM appointments 
-            WHERE appointment_date = %s{dentist_filter}
+            WHERE appointment_date = %s 
+            AND status != 'completed'{dentist_filter}
         """, [today_str] + dentist_params)
         today_appointments_count = cursor.fetchone()['count']
         
@@ -1804,10 +2375,12 @@ def get_today_appointments(current_user_id):
         user_role = user['role'] if user else None
         
         # Build query - Dentists can see appointments assigned to them OR unassigned appointments
+        # Exclude completed appointments since they're already done
         if user_role == 'dentist':
             cursor.execute("""
                 SELECT * FROM appointments 
                 WHERE appointment_date = %s 
+                AND status != 'completed'
                 AND (dentist_id = %s OR dentist_id IS NULL)
                 ORDER BY appointment_time ASC
             """, (today, current_user_id))
@@ -1815,6 +2388,7 @@ def get_today_appointments(current_user_id):
             cursor.execute("""
                 SELECT * FROM appointments 
                 WHERE appointment_date = %s 
+                AND status != 'completed'
                 ORDER BY appointment_time ASC
             """, (today,))
         appointments = cursor.fetchall()
@@ -2252,11 +2826,19 @@ def create_user(current_user_id):
         role = data.get('role')
         approval_status = 'approved' if role in ['admin', 'dentist'] else data.get('approval_status', 'pending')
         
+        # Generate verification token for new users
+        verification_token = generate_verification_token()
+        token_expires = datetime.datetime.utcnow() + datetime.timedelta(hours=24)
+        
         # Insert user
         insert_query = """
-        INSERT INTO users (email, password_hash, first_name, last_name, role, approval_status)
-        VALUES (%s, %s, %s, %s, %s, %s)
+        INSERT INTO users (email, password_hash, first_name, last_name, role, approval_status,
+                          email_verified, verification_token, verification_token_expires)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         """
+        
+        # All users (including admins) must verify their email before logging in
+        email_verified_default = False
         
         cursor.execute(insert_query, (
             data.get('email'),
@@ -2264,16 +2846,23 @@ def create_user(current_user_id):
             data.get('first_name'),
             data.get('last_name'),
             role,
-            approval_status
+            approval_status,
+            email_verified_default,
+            verification_token,
+            token_expires
         ))
         
         user_id = cursor.lastrowid
+        
+        # Send verification email (even for admin users)
+        send_verification_email(data.get('email'), verification_token, data.get('first_name'))
+        
         connection.commit()
         cursor.close()
         connection.close()
         
         return jsonify({
-            'message': 'User created successfully',
+            'message': 'User created successfully. Verification email has been sent.',
             'user_id': user_id
         }), 201
         
@@ -3111,12 +3700,51 @@ def record_patient_payment(current_user_id, invoice_id):
         return jsonify({'message': 'An error occurred while recording payment'}), 500
 
 
+def reminder_scheduler():
+    """Background thread that checks for appointments and sends reminders daily"""
+    while True:
+        try:
+            # Calculate time until next 8:00 AM
+            now = datetime.datetime.now()
+            next_run = now.replace(hour=8, minute=0, second=0, microsecond=0)
+            
+            # If it's past 8 AM today, schedule for tomorrow
+            if now >= next_run:
+                next_run += datetime.timedelta(days=1)
+            
+            # Calculate seconds until next run
+            seconds_until_run = (next_run - now).total_seconds()
+            
+            print(f"Appointment reminder scheduler: Next check scheduled for {next_run.strftime('%Y-%m-%d %H:%M:%S')}")
+            
+            # Wait until scheduled time
+            time.sleep(seconds_until_run)
+            
+            # Send reminders
+            check_and_send_appointment_reminders()
+            
+            # Wait 24 hours before next check
+            time.sleep(86400)  # 24 hours in seconds
+            
+        except Exception as e:
+            print(f"Error in reminder scheduler: {e}")
+            import traceback
+            traceback.print_exc()
+            # Wait 1 hour before retrying if there's an error
+            time.sleep(3600)
+
+
 if __name__ == '__main__':
     print("Initializing database...")
     if init_db():
         print("Database initialized successfully!")
     else:
         print("Warning: Database initialization failed. Please check your database connection.")
+    
+    # Start background reminder scheduler
+    reminder_thread = threading.Thread(target=reminder_scheduler, daemon=True)
+    reminder_thread.start()
+    print("Appointment reminder scheduler started (will check daily at 8:00 AM)")
     
     print("Starting Flask server on http://localhost:5000")
     app.run(debug=True, host='0.0.0.0', port=5000)

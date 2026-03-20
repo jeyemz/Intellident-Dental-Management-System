@@ -1,8 +1,9 @@
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 const ProtectedRoute = ({ children }) => {
-  const { isAuthenticated, loading } = useAuth();
+  const { isAuthenticated, user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -12,7 +13,21 @@ const ProtectedRoute = ({ children }) => {
     );
   }
 
-  return isAuthenticated ? children : <Navigate to="/login" replace />;
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+
+  // Allow waiting-for-verification page even if email is not verified
+  if (location.pathname === '/waiting-for-verification') {
+    return children;
+  }
+
+  // Check if email is verified, if not redirect to waiting page
+  if (user && !user.email_verified) {
+    return <Navigate to="/waiting-for-verification" replace />;
+  }
+
+  return children;
 };
 
 export default ProtectedRoute;

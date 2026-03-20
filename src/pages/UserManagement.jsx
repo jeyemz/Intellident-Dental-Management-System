@@ -19,14 +19,12 @@ import {
 } from 'lucide-react';
 
 const UserManagement = () => {
-  const { token, user, logout } = useAuth();
+  const { token, user, logout } = useAuth(); // user used only to check if editing own account
   const navigate = useNavigate();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterRole, setFilterRole] = useState('');
-  const [filterApprovalStatus, setFilterApprovalStatus] = useState('');
   const [showUserForm, setShowUserForm] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [userFormData, setUserFormData] = useState({
@@ -34,15 +32,15 @@ const UserManagement = () => {
     password: '',
     first_name: '',
     last_name: '',
-    role: 'patient',
-    approval_status: 'pending'
+    role: 'admin', // All users are admin - field not displayed
+    approval_status: 'approved' // All users are auto-approved - field not displayed
   });
 
   useEffect(() => {
-    if (token && user?.role === 'admin') {
+    if (token) {
       fetchUsers();
     }
-  }, [token, user, searchTerm, filterRole, filterApprovalStatus]);
+  }, [token, searchTerm]);
 
   const fetchUsers = async () => {
     if (!token) return;
@@ -51,12 +49,6 @@ const UserManagement = () => {
     setError('');
     try {
       const params = new URLSearchParams();
-      if (filterRole) {
-        params.append('role', filterRole);
-      }
-      if (filterApprovalStatus) {
-        params.append('approval_status', filterApprovalStatus);
-      }
       if (searchTerm) {
         params.append('search', searchTerm);
       }
@@ -131,6 +123,8 @@ const UserManagement = () => {
       if (response.ok) {
         resetForm();
         fetchUsers();
+        // Show success message about email verification
+        alert(data.message || 'User created successfully. A verification email has been sent to the user.');
       } else {
         // Check if token has expired
         if (response.status === 401 && (data.message === 'Token has expired' || data.message === 'Token is invalid')) {
@@ -154,8 +148,8 @@ const UserManagement = () => {
       password: '',
       first_name: userData.first_name,
       last_name: userData.last_name,
-      role: userData.role,
-      approval_status: userData.approval_status
+      role: 'admin', // All users are admin
+      approval_status: 'approved' // All users are approved
     });
     setShowUserForm(true);
   };
@@ -198,71 +192,7 @@ const UserManagement = () => {
     }
   };
 
-  const handleApprove = async (userId) => {
-    if (!token) return;
-
-    try {
-      const response = await fetch(`http://localhost:5001/api/users/${userId}/approve`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-
-      const data = await response.json();
-
-      if (response.ok) {
-        fetchUsers();
-      } else {
-        // Check if token has expired
-        if (response.status === 401 && (data.message === 'Token has expired' || data.message === 'Token is invalid')) {
-          logout();
-          navigate('/login', { replace: true });
-          alert('Your session has expired. Please log in again.');
-          return;
-        }
-        alert(data.message || 'Failed to approve user');
-      }
-    } catch (err) {
-      console.error('Approve user error:', err);
-      alert('Unable to connect to server');
-    }
-  };
-
-  const handleReject = async (userId) => {
-    if (!token) return;
-
-    if (!window.confirm('Are you sure you want to reject this user account?')) {
-      return;
-    }
-
-    try {
-      const response = await fetch(`http://localhost:5001/api/users/${userId}/reject`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-
-      const data = await response.json();
-
-      if (response.ok) {
-        fetchUsers();
-      } else {
-        // Check if token has expired
-        if (response.status === 401 && (data.message === 'Token has expired' || data.message === 'Token is invalid')) {
-          logout();
-          navigate('/login', { replace: true });
-          alert('Your session has expired. Please log in again.');
-          return;
-        }
-        alert(data.message || 'Failed to reject user');
-      }
-    } catch (err) {
-      console.error('Reject user error:', err);
-      alert('Unable to connect to server');
-    }
-  };
+  // Approval/reject functions removed - all users are admin/approved
 
   const resetForm = () => {
     setUserFormData({
@@ -270,69 +200,12 @@ const UserManagement = () => {
       password: '',
       first_name: '',
       last_name: '',
-      role: 'patient',
-      approval_status: 'pending'
+      role: 'admin', // All users are admin
+      approval_status: 'approved' // All users are approved
     });
     setEditingUser(null);
     setShowUserForm(false);
   };
-
-  const getRoleIcon = (role) => {
-    switch (role) {
-      case 'admin':
-        return <Shield className="w-4 h-4" />;
-      case 'dentist':
-        return <User className="w-4 h-4" />;
-      default:
-        return <User className="w-4 h-4" />;
-    }
-  };
-
-  const getRoleBadge = (role) => {
-    const roleConfig = {
-      admin: { bg: 'bg-purple-100', text: 'text-purple-700', label: 'Admin' },
-      dentist: { bg: 'bg-blue-100', text: 'text-blue-700', label: 'Dentist' },
-      patient: { bg: 'bg-green-100', text: 'text-green-700', label: 'Patient' }
-    };
-
-    const config = roleConfig[role] || roleConfig.patient;
-
-    return (
-      <span className={`inline-flex items-center space-x-1 px-2 py-1 rounded-full text-xs font-medium ${config.bg} ${config.text}`}>
-        {getRoleIcon(role)}
-        <span>{config.label}</span>
-      </span>
-    );
-  };
-
-  const getApprovalBadge = (status) => {
-    const statusConfig = {
-      approved: { bg: 'bg-green-100', text: 'text-green-700', icon: CheckCircle, label: 'Approved' },
-      pending: { bg: 'bg-orange-100', text: 'text-orange-700', icon: Clock, label: 'Pending' },
-      rejected: { bg: 'bg-red-100', text: 'text-red-700', icon: XCircle, label: 'Rejected' }
-    };
-
-    const config = statusConfig[status] || statusConfig.pending;
-    const Icon = config.icon;
-
-    return (
-      <span className={`inline-flex items-center space-x-1 px-2 py-1 rounded-full text-xs font-medium ${config.bg} ${config.text}`}>
-        <Icon className="w-3 h-3" />
-        <span>{config.label}</span>
-      </span>
-    );
-  };
-
-  // Check if user is admin
-  if (user?.role !== 'admin') {
-    return (
-      <div className="p-8 text-center">
-        <Shield className="w-16 h-16 text-gray-400 mx-auto mb-4" />
-        <h2 className="text-xl font-semibold text-gray-900 mb-2">Access Denied</h2>
-        <p className="text-gray-500">You need admin privileges to access this page.</p>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6">
@@ -340,7 +213,7 @@ const UserManagement = () => {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">User Management</h1>
-          <p className="text-gray-500 mt-1">Manage user accounts and approvals</p>
+          <p className="text-gray-500 mt-1">Manage user accounts</p>
         </div>
         <button
           onClick={() => setShowUserForm(true)}
@@ -354,69 +227,52 @@ const UserManagement = () => {
         </button>
       </div>
 
-      {/* Search and Filter */}
+      {/* Search */}
       <div className="bg-white rounded-lg border border-gray-200 p-4">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Search users..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-            />
-          </div>
-          <div className="relative">
-            <Filter className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-            <select
-              value={filterRole}
-              onChange={(e) => setFilterRole(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none appearance-none"
-            >
-              <option value="">All Roles</option>
-              <option value="admin">Admin</option>
-              <option value="dentist">Dentist</option>
-              <option value="patient">Patient</option>
-            </select>
-          </div>
-          <div className="relative">
-            <Filter className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-            <select
-              value={filterApprovalStatus}
-              onChange={(e) => setFilterApprovalStatus(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none appearance-none"
-            >
-              <option value="">All Statuses</option>
-              <option value="pending">Pending</option>
-              <option value="approved">Approved</option>
-              <option value="rejected">Rejected</option>
-            </select>
-          </div>
-          <div className="flex items-center space-x-2">
-            <Users className="w-5 h-5 text-gray-400" />
-            <div>
-              <p className="text-xs text-gray-500">Total Users</p>
-              <p className="text-lg font-semibold text-gray-900">{users.length}</p>
-            </div>
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
+          <input
+            type="text"
+            placeholder="Search users..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+          />
+        </div>
+        <div className="flex items-center space-x-2 mt-4">
+          <Users className="w-5 h-5 text-gray-400" />
+          <div>
+            <p className="text-xs text-gray-500">Total Users</p>
+            <p className="text-lg font-semibold text-gray-900">{users.length}</p>
           </div>
         </div>
       </div>
 
-      {/* User Form */}
+      {/* User Form Modal */}
       {showUserForm && (
-        <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-semibold text-gray-900">
-              {editingUser ? 'Edit User' : 'Add New User'}
-            </h2>
-            <button
-              onClick={resetForm}
-              className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)' }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              resetForm();
+            }
+          }}
+        >
+          <div className="bg-white rounded-lg border border-gray-200 shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between z-10">
+              <h2 className="text-xl font-semibold text-gray-900">
+                {editingUser ? 'Edit User' : 'Add New User'}
+              </h2>
+              <button
+                onClick={resetForm}
+                className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+                aria-label="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -473,7 +329,8 @@ const UserManagement = () => {
                   placeholder={editingUser ? "Leave blank to keep current password" : ""}
                 />
               </div>
-              <div>
+              {/* Role field hidden - Only admin users can be created (code kept for future use) */}
+              {/* <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Role <span className="text-red-500">*</span>
                 </label>
@@ -488,8 +345,9 @@ const UserManagement = () => {
                   <option value="dentist">Dentist</option>
                   <option value="admin">Admin</option>
                 </select>
-              </div>
-              <div>
+              </div> */}
+              {/* Approval Status hidden - Admin users are auto-approved (code kept for future use) */}
+              {/* <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Approval Status
                 </label>
@@ -503,7 +361,7 @@ const UserManagement = () => {
                   <option value="approved">Approved</option>
                   <option value="rejected">Rejected</option>
                 </select>
-              </div>
+              </div> */}
             </div>
             <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200">
               <button
@@ -525,11 +383,13 @@ const UserManagement = () => {
               </button>
             </div>
           </form>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Patient Account Requests Table */}
-      <div className="bg-white rounded-lg border border-gray-200">
+      {/* Patient Account Requests Table - HIDDEN (code kept for future use when system grows) */}
+      {/* <div className="bg-white rounded-lg border border-gray-200">
         <div className="p-6 border-b border-gray-200">
           <h2 className="text-lg font-semibold text-gray-900 flex items-center space-x-2">
             <Clock className="w-5 h-5 text-orange-500" />
@@ -616,7 +476,7 @@ const UserManagement = () => {
             );
           })()
         )}
-      </div>
+      </div> */}
 
       {/* All Users List */}
       <div className="bg-white rounded-lg border border-gray-200">
@@ -645,8 +505,6 @@ const UserManagement = () => {
                 <tr>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">User</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Role</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Created</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                 </tr>
@@ -672,36 +530,12 @@ const UserManagement = () => {
                       <div className="text-sm text-gray-900">{userItem.email}</div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      {getRoleBadge(userItem.role)}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      {getApprovalBadge(userItem.approval_status)}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
                       <div className="text-sm text-gray-500">
                         {new Date(userItem.created_at).toLocaleDateString()}
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
                       <div className="flex items-center space-x-2">
-                        {userItem.approval_status === 'pending' && (
-                          <>
-                            <button
-                              onClick={() => handleApprove(userItem.id)}
-                              className="text-green-600 hover:text-green-900"
-                              title="Approve"
-                            >
-                              <CheckCircle className="w-4 h-4" />
-                            </button>
-                            <button
-                              onClick={() => handleReject(userItem.id)}
-                              className="text-red-600 hover:text-red-900"
-                              title="Reject"
-                            >
-                              <XCircle className="w-4 h-4" />
-                            </button>
-                          </>
-                        )}
                         <button
                           onClick={() => handleEdit(userItem)}
                           className="text-blue-600 hover:text-blue-900"

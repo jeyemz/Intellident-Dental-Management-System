@@ -33,7 +33,13 @@ services:
       DB_USER: intellident_user
       DB_PASSWORD: intellident_pass
       DB_PORT: 3306
-      SECRET_KEY: intellident-secret-key-change-in-production
+      SECRET_KEY: ${SECRET_KEY:-intellident-secret-key-change-in-production}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
     ports:
       - "5001:5000"  # Using 5001 to avoid conflict if Flask is already running on 5000
     volumes:

@@ -8,6 +8,8 @@ const Login = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [requiresVerification, setRequiresVerification] = useState(false);
+  const [resendMessage, setResendMessage] = useState('');
   const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
@@ -29,9 +31,39 @@ const Login = () => {
     }
   }, [isAuthenticated, navigate]);
 
+  const handleResendVerification = async () => {
+    if (!email) {
+      setResendMessage('Please enter your email address first.');
+      return;
+    }
+
+    try {
+      const response = await fetch('http://localhost:5001/api/auth/resend-verification', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        setResendMessage(data.message || 'Verification email has been sent. Please check your inbox.');
+        setRequiresVerification(false);
+      } else {
+        setResendMessage(data.message || 'Failed to resend verification email.');
+      }
+    } catch (err) {
+      setResendMessage('Unable to resend verification email. Please try again later.');
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setResendMessage('');
+    setRequiresVerification(false);
     setLoading(true);
 
     try {
@@ -47,9 +79,21 @@ const Login = () => {
 
       if (response.ok) {
         login(data.user, data.token);
-        navigate('/');
+        // Check if email is verified, if not redirect to waiting page
+        if (data.user && !data.user.email_verified) {
+          navigate('/waiting-for-verification', { replace: true });
+        } else {
+          navigate('/', { replace: true });
+        }
       } else {
-        setError(data.message || 'Login failed. Please check your credentials.');
+        // Check if email verification is required
+        if (data.requires_verification || data.email_verified === false) {
+          setError(data.message || 'Please verify your email address before logging in.');
+          setRequiresVerification(true);
+        } else {
+          setError(data.message || 'Login failed. Please check your credentials.');
+          setRequiresVerification(false);
+        }
       }
     } catch (err) {
       setError('Unable to connect to server. Please try again later.');
@@ -134,9 +178,27 @@ const Login = () => {
             </div>
 
             {error && (
-              <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg flex items-center space-x-2">
-                <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0" />
-                <p className="text-sm text-red-600">{error}</p>
+              <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg">
+                <div className="flex items-center space-x-2 mb-2">
+                  <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0" />
+                  <p className="text-sm text-red-600">{error}</p>
+                </div>
+                {requiresVerification && (
+                  <button
+                    type="button"
+                    onClick={handleResendVerification}
+                    className="mt-2 text-sm text-blue-600 hover:text-blue-700 underline"
+                  >
+                    Resend verification email
+                  </button>
+                )}
+              </div>
+            )}
+
+            {resendMessage && (
+              <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg flex items-center space-x-2">
+                <CheckCircle className="w-5 h-5 text-green-600 flex-shrink-0" />
+                <p className="text-sm text-green-700">{resendMessage}</p>
               </div>
             )}
 
@@ -200,42 +262,14 @@ const Login = () => {
           </button>
         </form>
 
-        {/* Demo Accounts */}
-        <div className="mt-6 p-4 bg-gray-50 rounded-lg border border-gray-200">
-          <p className="text-xs font-semibold text-gray-700 mb-2">Demo Accounts (Click to copy):</p>
-          <div className="space-y-2">
-            <div 
-              className="p-2 bg-white rounded border border-gray-200 hover:border-blue-300 cursor-pointer transition-colors"
-              onClick={() => {
-                setEmail('admin@intellident.com');
-                setPassword('admin123');
-                navigator.clipboard.writeText('admin@intellident.com');
-              }}
-              title="Click to fill and copy email"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex-1">
-                  <p className="text-xs text-gray-500">Email:</p>
-                  <p className="text-sm font-mono text-gray-900">admin@intellident.com</p>
-                </div>
-                <div className="flex-1 ml-4">
-                  <p className="text-xs text-gray-500">Password:</p>
-                  <p className="text-sm font-mono text-gray-900">admin123</p>
-                </div>
-              </div>
-            </div>
-          </div>
-          <p className="text-xs text-gray-500 mt-2">Click on the account above to auto-fill the form</p>
-        </div>
-
-        {/* Divider */}
-        <div className="my-6 flex items-center">
+        {/* Sign Up section HIDDEN - Only admin/owner can use the system (code kept for future use when system grows) */}
+        {/* <div className="my-6 flex items-center">
           <div className="flex-1 border-t border-gray-300"></div>
           <span className="px-4 text-sm text-gray-500">OR</span>
           <div className="flex-1 border-t border-gray-300"></div>
         </div>
 
-            {/* Sign Up Button */}
+            Sign Up Button 
             <button
               onClick={() => setShowSignUpForm(true)}
               className="w-full text-white py-4 px-6 rounded-lg text-lg font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-all flex items-center justify-center space-x-3 shadow-lg hover:shadow-xl transform hover:scale-[1.02] active:scale-[0.98]"
@@ -249,12 +283,12 @@ const Login = () => {
             >
               <UserPlus className="w-6 h-6" />
               <span>Sign Up for New Customers</span>
-            </button>
+            </button> */}
           </>
         )}
 
-        {/* Sign Up Form */}
-        {(showSignUpForm || signUpSuccess) && (
+        {/* Sign Up Form - HIDDEN (code kept for future use when system grows) */}
+        {/* {(showSignUpForm || signUpSuccess) && (
           <div>
             {signUpSuccess ? (
               <div className="text-center py-6">
@@ -436,7 +470,7 @@ const Login = () => {
               </>
             )}
           </div>
-        )}
+        )} */}
       </div>
     </div>
   );
